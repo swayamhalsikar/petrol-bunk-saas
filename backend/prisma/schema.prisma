@@ -1,0 +1,362 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── USERS & AUTH ───────────────────────────────────────────
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(OPERATOR)
+  outletId  String?
+  outlet    Outlet?  @relation(fields: [outletId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shifts      Shift[]
+  sales       Sale[]
+  expenses    Expense[]
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  OPERATOR
+  ACCOUNTANT
+}
+
+// ─── OUTLET ─────────────────────────────────────────────────
+model Outlet {
+  id        String   @id @default(uuid())
+  name      String
+  address   String
+  city      String
+  state     String
+  phone     String
+  gstin     String?
+  createdAt DateTime @default(now())
+
+  users        User[]
+  tanks        Tank[]
+  pumps        Pump[]
+  shifts       Shift[]
+  sales        Sale[]
+  purchases    Purchase[]
+  expenses     Expense[]
+  staff        Staff[]
+  customers    Customer[]
+}
+
+// ─── PRODUCTS ───────────────────────────────────────────────
+model Product {
+  id        String   @id @default(uuid())
+  name      String
+  code      String   @unique
+  unit      String
+  hsnCode   String?
+  gstRate   Float    @default(0)
+  createdAt DateTime @default(now())
+
+  tanks     Tank[]
+  saleItems SaleItem[]
+  purchases Purchase[]
+}
+
+// ─── TANKS ──────────────────────────────────────────────────
+model Tank {
+  id           String   @id @default(uuid())
+  name         String
+  capacityL    Float
+  currentStock Float    @default(0)
+  outletId     String
+  outlet       Outlet   @relation(fields: [outletId], references: [id])
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id])
+  createdAt    DateTime @default(now())
+
+  pumps     Pump[]
+  purchases Purchase[]
+  stockLogs StockLog[]
+}
+
+// ─── PUMPS / NOZZLES ────────────────────────────────────────
+model Pump {
+  id       String  @id @default(uuid())
+  name     String
+  nozzles  Int     @default(1)
+  outletId String
+  outlet   Outlet  @relation(fields: [outletId], references: [id])
+  tankId   String
+  tank     Tank    @relation(fields: [tankId], references: [id])
+  isActive Boolean @default(true)
+
+  saleItems SaleItem[]
+}
+
+// ─── SHIFTS ─────────────────────────────────────────────────
+model Shift {
+  id          String      @id @default(uuid())
+  outletId    String
+  outlet      Outlet      @relation(fields: [outletId], references: [id])
+  operatorId  String
+  operator    User        @relation(fields: [operatorId], references: [id])
+  startTime   DateTime
+  endTime     DateTime?
+  status      ShiftStatus @default(OPEN)
+  openingCash Float       @default(0)
+  closingCash Float?
+  notes       String?
+  createdAt   DateTime    @default(now())
+
+  sales Sale[]
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+// ─── SALES ──────────────────────────────────────────────────
+model Sale {
+  id            String        @id @default(uuid())
+  invoiceNo     String        @unique
+  outletId      String
+  outlet        Outlet        @relation(fields: [outletId], references: [id])
+  shiftId       String
+  shift         Shift         @relation(fields: [shiftId], references: [id])
+  operatorId    String
+  operator      User          @relation(fields: [operatorId], references: [id])
+  customerId    String?
+  customer      Customer?     @relation(fields: [customerId], references: [id])
+  totalAmount   Float
+  discountAmt   Float         @default(0)
+  gstAmount     Float         @default(0)
+  netAmount     Float
+  paymentMode   PaymentMode
+  paymentStatus PaymentStatus @default(PAID)
+  createdAt     DateTime      @default(now())
+
+  items SaleItem[]
+}
+
+model SaleItem {
+  id        String  @id @default(uuid())
+  saleId    String
+  sale      Sale    @relation(fields: [saleId], references: [id])
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  pumpId    String
+  pump      Pump    @relation(fields: [pumpId], references: [id])
+  quantity  Float
+  unitPrice Float
+  amount    Float
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  CARD
+  CREDIT
+  WALLET
+}
+
+enum PaymentStatus {
+  PAID
+  PENDING
+  PARTIAL
+}
+
+// ─── PURCHASES / STOCK IN ───────────────────────────────────
+model Purchase {
+  id           String        @id @default(uuid())
+  outletId     String
+  outlet       Outlet        @relation(fields: [outletId], references: [id])
+  productId    String
+  product      Product       @relation(fields: [productId], references: [id])
+  tankId       String
+  tank         Tank          @relation(fields: [tankId], references: [id])
+  supplierId   String
+  supplier     Supplier      @relation(fields: [supplierId], references: [id])
+  quantityL    Float
+  ratePerUnit  Float
+  totalAmount  Float
+  invoiceNo    String?
+  deliveryDate DateTime
+  status       PurchaseStatus @default(RECEIVED)
+  createdAt    DateTime      @default(now())
+}
+
+enum PurchaseStatus {
+  ORDERED
+  IN_TRANSIT
+  RECEIVED
+  CANCELLED
+}
+
+// ─── STOCK LOG ───────────────────────────────────────────────
+model StockLog {
+  id        String      @id @default(uuid())
+  tankId    String
+  tank      Tank        @relation(fields: [tankId], references: [id])
+  type      StockAction
+  quantity  Float
+  balanceAfter Float
+  note      String?
+  createdAt DateTime    @default(now())
+}
+
+enum StockAction {
+  STOCK_IN
+  STOCK_OUT
+  ADJUSTMENT
+  WASTAGE
+}
+
+// ─── SUPPLIERS ──────────────────────────────────────────────
+model Supplier {
+  id        String   @id @default(uuid())
+  name      String
+  contact   String?
+  email     String?
+  gstin     String?
+  address   String?
+  createdAt DateTime @default(now())
+
+  purchases Purchase[]
+}
+
+// ─── CUSTOMERS ──────────────────────────────────────────────
+model Customer {
+  id            String       @id @default(uuid())
+  name          String
+  phone         String?      @unique
+  email         String?
+  type          CustomerType @default(INDIVIDUAL)
+  loyaltyPoints Int          @default(0)
+  creditLimit   Float        @default(0)
+  creditBalance Float        @default(0)
+  outletId      String
+  outlet        Outlet       @relation(fields: [outletId], references: [id])
+  createdAt     DateTime     @default(now())
+
+  sales Sale[]
+}
+
+enum CustomerType {
+  INDIVIDUAL
+  FLEET
+  CORPORATE
+}
+
+// ─── STAFF ──────────────────────────────────────────────────
+model Staff {
+  id           String      @id @default(uuid())
+  name         String
+  phone        String?
+  designation  String
+  salary       Float
+  joinDate     DateTime
+  outletId     String
+  outlet       Outlet      @relation(fields: [outletId], references: [id])
+  status       StaffStatus @default(ACTIVE)
+  createdAt    DateTime    @default(now())
+
+  attendance Attendance[]
+  payroll    Payroll[]
+}
+
+enum StaffStatus {
+  ACTIVE
+  INACTIVE
+  TERMINATED
+}
+
+// ─── ATTENDANCE ──────────────────────────────────────────────
+model Attendance {
+  id        String   @id @default(uuid())
+  staffId   String
+  staff     Staff    @relation(fields: [staffId], references: [id])
+  date      DateTime
+  checkIn   DateTime?
+  checkOut  DateTime?
+  status    String
+  createdAt DateTime @default(now())
+}
+
+// ─── PAYROLL ─────────────────────────────────────────────────
+model Payroll {
+  id          String   @id @default(uuid())
+  staffId     String
+  staff       Staff    @relation(fields: [staffId], references: [id])
+  month       Int
+  year        Int
+  basicSalary Float
+  deductions  Float    @default(0)
+  netSalary   Float
+  paidOn      DateTime?
+  status      String   @default("PENDING")
+  createdAt   DateTime @default(now())
+}
+
+// ─── EXPENSES ────────────────────────────────────────────────
+model Expense {
+  id          String   @id @default(uuid())
+  outletId    String
+  outlet      Outlet   @relation(fields: [outletId], references: [id])
+  category    String
+  description String?
+  amount      Float
+  paidBy      String
+  paidByUser  User     @relation(fields: [paidBy], references: [id])
+  date        DateTime
+  createdAt   DateTime @default(now())
+}
+
+// ─── GST INVOICES ────────────────────────────────────────────
+model GstInvoice {
+  id          String   @id @default(uuid())
+  invoiceNo   String   @unique
+  outletId    String
+  customerId  String?
+  gstin       String?
+  taxableAmt  Float
+  cgst        Float
+  sgst        Float
+  igst        Float
+  totalAmt    Float
+  month       Int
+  year        Int
+  createdAt   DateTime @default(now())
+}
+
+// ─── NOTIFICATIONS / ALERTS ──────────────────────────────────
+model Alert {
+  id        String      @id @default(uuid())
+  outletId  String
+  type      AlertType
+  message   String
+  severity  AlertSeverity
+  isRead    Boolean     @default(false)
+  createdAt DateTime    @default(now())
+}
+
+enum AlertType {
+  LOW_STOCK
+  ANOMALY
+  SHIFT_REMINDER
+  PAYMENT_DUE
+  SYSTEM
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+}
